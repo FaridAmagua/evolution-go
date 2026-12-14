@@ -1,0 +1,36 @@
+name: Durable recovery validation
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: synthetic
+          POSTGRES_PASSWORD: local-test-only
+          POSTGRES_DB: evogo_recovery_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U synthetic -d evogo_recovery_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.2'
+          cache: true
+      - run: sudo apt-get update && sudo apt-get install -y libjpeg-turbo8-dev libwebp-dev poppler-utils
+      - run: docker exec ${{ job.services.postgres.id }} createdb -U synthetic evogo_webhook_test
+      - run: go test -race -count=1 ./...
+        env:
+          EVOGO_RECOVERY_TEST_DSN: postgresql://synthetic:local-test-only@127.0.0.1:5432/evogo_recovery_test?sslmode=disable
+          EVOGO_WEBHOOK_TEST_DSN: postgresql://synthetic:local-test-only@127.0.0.1:5432/evogo_webhook_test?sslmode=disable
+      - run: go build -o /tmp/evolution-validated ./cmd/evolution-go
+      - run: docker build --platform linux/amd64 --build-arg VERSION=durable-recovery-test -t evolution-durable-test .
