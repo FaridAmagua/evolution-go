@@ -158,7 +158,7 @@ func (p *durableProducer) dispatchOne() error {
 		}
 		// Lease exceeds the bounded HTTP timeout. A process death leaves the entry recoverable.
 		until := time.Now().Add(3 * time.Minute)
-		return tx.Model(&job).Updates(map[string]interface{}{"lease": lease, "locked_until": until, "attempts": job.Attempts + 1}).Error
+		return tx.Model(&Delivery{}).Where("id = ?", job.ID).Updates(map[string]interface{}{"lease": lease, "locked_until": until, "attempts": job.Attempts + 1}).Error
 	})
 	if err == gorm.ErrRecordNotFound {
 		return nil
