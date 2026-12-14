@@ -129,7 +129,10 @@ func setupRouter(db *gorm.DB, authDB *sql.DB, sqliteDB *sql.DB, config *config.C
 		)
 	}
 
-	webhookProducer := webhook_producer.NewWebhookProducer(config.WebhookUrl, loggerWrapper)
+	webhookProducer, webhookErr := webhook_producer.NewDurableWebhookProducer(db, config.WebhookUrl, config.GlobalApiKey, loggerWrapper)
+	if webhookErr != nil {
+		log.Fatal("Could not initialize durable webhook storage")
+	}
 	websocketProducer := websocket_producer.NewWebsocketProducer(loggerWrapper)
 
 	// Cria filas globais se o RabbitMQ global estiver habilitado
