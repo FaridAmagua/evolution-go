@@ -51,7 +51,7 @@ func TestStartupIntentSurvivesNewRepositoryWithPostgres(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if err := db.AutoMigrate(&instance_model.Instance{}); err != nil {
+	if err := db.AutoMigrate(&instance_model.Instance{}, &instance_model.ConnectionEvent{}); err != nil {
 		t.Fatal(err)
 	}
 	var nullable string
@@ -105,6 +105,14 @@ func TestStartupIntentSurvivesNewRepositoryWithPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertCandidates(&instanceRepository{db: open()}, "a", "offline opted in", "legacy connected")
+	// Identical observations are not new cuts; a real recovery survives new repositories.
+	before,err:=fresh.ConnectionEvents(fixtures[0].Id);if err!=nil {t.Fatal(err)}
+	if err:=fresh.UpdateConnected(fixtures[0].Id,false,"temporary websocket outage");err!=nil {t.Fatal(err)}
+	after,err:=fresh.ConnectionEvents(fixtures[0].Id);if err!=nil||len(after)!=len(before){t.Fatal("duplicate cut observation")}
+	if err:=fresh.UpdateConnected(fixtures[0].Id,true,"");err!=nil {t.Fatal(err)}
+	recovered,err:=(&instanceRepository{db:open()}).ConnectionEvents(fixtures[0].Id)
+	if err!=nil||len(recovered)!=len(before)+1||!recovered[0].Connected||recovered[0].RecoveryMs==nil {t.Fatal("persistent recovery missing")}
+	other,err:=fresh.ConnectionEvents(fixtures[5].Id);if err!=nil||len(other)!=0 {t.Fatal("cross-instance history exposed")}
 }
 
 // Run "before", restart the disposable PostgreSQL container, then run "after".
@@ -139,7 +147,7 @@ func TestStartupIntentAcrossActualPostgresRestart(t *testing.T) {
 		if err := db.Exec(`INSERT INTO recovery_restart_probe.instances (id,name,token,client_name,jid,connected) VALUES (?,?,?,'restart-test','15550000000:1@s.whatsapp.net',true)`, legacyID, "legacy retained", uuid.NewString()).Error; err != nil {
 			t.Fatal(err)
 		}
-		if err := db.AutoMigrate(&instance_model.Instance{}); err != nil {
+		if err := db.AutoMigrate(&instance_model.Instance{}, &instance_model.ConnectionEvent{}); err != nil {
 			t.Fatal(err)
 		}
 		yes, no := true, false

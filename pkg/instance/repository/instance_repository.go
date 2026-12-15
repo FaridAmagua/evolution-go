@@ -2,11 +2,14 @@ package instance_repository
 
 import (
 	"fmt"
+	"time"
+	"strings"
 
 	instance_model "github.com/evolution-foundation/evolution-go/pkg/instance/model"
 	"github.com/gomessguii/logger"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	label_model "github.com/evolution-foundation/evolution-go/pkg/label/model"
 	label_repository "github.com/evolution-foundation/evolution-go/pkg/label/repository"
@@ -103,7 +106,42 @@ func (i *instanceRepository) Update(instance *instance_model.Instance) error {
 }
 
 func (i *instanceRepository) UpdateConnected(userId string, status bool, disconnectReason string) error {
-	return i.db.Model(&instance_model.Instance{}).Where("id = ?", userId).Update("connected", status).Update("disconnect_reason", disconnectReason).Error
+	return i.db.Transaction(func(tx *gorm.DB) error {
+		var current instance_model.Instance
+		if err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("id = ?",userId).First(&current).Error;err!=nil{return err}
+		var last instance_model.ConnectionEvent
+		err:=tx.Where("instance_id = ?",userId).Order("observed_at DESC").First(&last).Error
+		if err!=nil && err!=gorm.ErrRecordNotFound{return err}
+		if current.Connected!=status || last.ID=="" || !last.ProcessStartedAt.Equal(processStartedAt) {
+			now:=time.Now().UTC()
+			kind:="status_change";if current.Connected==status {kind="process_observed"}
+			event:=instance_model.ConnectionEvent{ID:uuid.NewString(),InstanceID:userId,Connected:status,Kind:kind,ReasonCode:connectionReason(status,disconnectReason),ObservedAt:now,ProcessStartedAt:processStartedAt}
+			if status && !current.Connected && last.ID!="" && !last.Connected {ms:=now.Sub(last.ObservedAt).Milliseconds();event.RecoveryMs=&ms}
+			if err:=tx.Create(&event).Error;err!=nil{return err}
+			if err:=tx.Where("instance_id = ? AND observed_at < ?",userId,now.Add(-30*24*time.Hour)).Delete(&instance_model.ConnectionEvent{}).Error;err!=nil{return err}
+		}
+		return tx.Model(&current).Updates(map[string]interface{}{"connected":status,"disconnect_reason":disconnectReason}).Error
+	})
+}
+
+var processStartedAt=time.Now().UTC().Truncate(time.Microsecond)
+
+func connectionReason(online bool, reason string) string {
+	if online{return "connected"}
+	reason=strings.ToLower(reason)
+	switch {
+	case strings.Contains(reason,"logout") || strings.Contains(reason,"logged out"):return "logged_out"
+	case strings.Contains(reason,"websocket"):return "socket_closed_origin_unknown"
+	case strings.Contains(reason,"stopped") || strings.Contains(reason,"requested"):return "operator_stop"
+	case strings.Contains(reason,"qr"):return "pairing_incomplete"
+	default:return "transport_unavailable"
+	}
+}
+
+func (i *instanceRepository) ConnectionEvents(id string) ([]instance_model.ConnectionEvent,error) {
+	var events []instance_model.ConnectionEvent
+	err:=i.db.Where("instance_id = ?",id).Order("observed_at DESC").Limit(50).Find(&events).Error
+	return events,err
 }
 
 func (i *instanceRepository) SetResumeOnStartup(instanceID string, enabled bool) error {

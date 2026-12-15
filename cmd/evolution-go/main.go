@@ -265,7 +265,7 @@ func setupRouter(db *gorm.DB, authDB *sql.DB, sqliteDB *sql.DB, config *config.C
 }
 
 func migrate(db *gorm.DB) {
-	err := db.AutoMigrate(&instance_model.Instance{}, &message_model.Message{}, &label_model.Label{})
+	err := db.AutoMigrate(&instance_model.Instance{}, &instance_model.ConnectionEvent{}, &message_model.Message{}, &label_model.Label{})
 
 	if err != nil {
 		log.Fatal(err)

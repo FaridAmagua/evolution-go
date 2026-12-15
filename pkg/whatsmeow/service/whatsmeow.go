@@ -195,6 +195,7 @@ func (mycli *MyClient) persistMessageAsync(message message_model.Message) {
 	if mycli == nil || mycli.messageRepository == nil {
 		return
 	}
+	message.InstanceID = mycli.userID
 
 	go func() {
 		if err := mycli.messageRepository.InsertMessage(message); err != nil {
@@ -1717,6 +1718,7 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 
 		mycli.loggerWrapper.GetLogger(mycli.userID).LogInfo("[%s] ===== MESSAGE PROCESSING COMPLETED ===== ID: %s, From: %s, Type: %s, Webhook: %v", mycli.userID, evt.Info.ID, evt.Info.Chat.String(), evt.Info.Type, doWebhook)
 	case *events.Receipt:
+		if len(evt.MessageIDs)==0 {return}
 		doWebhook = true
 		postMap["event"] = "Receipt"
 
@@ -1750,6 +1752,7 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 					message.MessageID = v
 					message.Timestamp = evt.Timestamp.Format("2006-01-02 15:04:05")
 					message.Status = "Read"
+					stamp:=evt.Timestamp.UTC();message.ReadAt=&stamp
 					message.Source = evt.Chat.ToNonAD().User
 
 					if mycli.config.DatabaseSaveMessages {
@@ -1764,15 +1767,17 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 
 			var message message_model.Message
 
-			message.MessageID = evt.MessageIDs[0]
+			for _,messageID:=range evt.MessageIDs {
+			message.MessageID = messageID
 			message.Timestamp = evt.Timestamp.Format("2006-01-02 15:04:05")
 			message.Status = "Delivered"
+			stamp:=evt.Timestamp.UTC();message.DeliveredAt=&stamp
 			message.Source = evt.Chat.ToNonAD().User
 
-			messageKey := fmt.Sprintf("%s_%s_%s", mycli.userID, evt.MessageIDs[0], "Delivered")
+			messageKey := fmt.Sprintf("%s_%s_%s", mycli.userID, messageID, "Delivered")
 			if _, found := mycli.processedMessages.Get(messageKey); found {
 				mycli.loggerWrapper.GetLogger(mycli.userID).LogInfo("[%s] Message duplicated ignored: %s", mycli.userID, evt.MessageIDs[0])
-				return
+				continue
 			}
 
 			mycli.processedMessages.Set(messageKey, true, 30*time.Minute)
@@ -1782,6 +1787,7 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 			}
 
 			mycli.loggerWrapper.GetLogger(mycli.userID).LogInfo("[%s] Message delivered to %s", mycli.userID, evt.SourceString())
+			}
 		} else {
 			return
 		}
