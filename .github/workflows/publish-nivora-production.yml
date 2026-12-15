@@ -9,6 +9,7 @@ on:
       - go.mod
       - go.sum
       - pkg/instance/service/**
+      - pkg/config/**
       - pkg/whatsmeow/service/**
 
 permissions:

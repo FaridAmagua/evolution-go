@@ -3,6 +3,8 @@ package config
 import (
 	"database/sql"
 	"fmt"
+	"io"
+	"log"
 	"net/url"
 	"os"
 	"strconv"
@@ -12,6 +14,7 @@ import (
 	"github.com/gomessguii/logger"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 
 	config_env "github.com/evolution-foundation/evolution-go/pkg/config/env"
 )
@@ -142,7 +145,7 @@ func extractDBNameAndAdminDSN(dsn string) (string, string, error) {
 }
 
 func (c *Config) CreateUsersDB() (*gorm.DB, error) {
-	logger.LogDebug("Connecting to database on: %s", c.postgresUsersDB)
+	logger.LogDebug("Connecting to configured users database")
 
 	dbDSN := c.postgresUsersDB
 
@@ -156,7 +159,7 @@ func (c *Config) CreateUsersDB() (*gorm.DB, error) {
 
 	db, err := gorm.Open(
 		postgres.Open(dbDSN),
-		&gorm.Config{},
+		&gorm.Config{Logger: databaseLogger(os.Stderr)},
 	)
 	if err != nil {
 		return nil, err
@@ -175,6 +178,18 @@ func (c *Config) CreateUsersDB() (*gorm.DB, error) {
 	sqlDB.SetConnMaxIdleTime(1 * time.Minute) // Fechar conexões ociosas após 1 minuto
 
 	return db, nil
+}
+
+// Never interpolate SQL parameters (instance tokens, phones or message payloads)
+// into logs. Missing credentials are routine auth failures, not SQL diagnostics.
+func databaseLogger(output io.Writer) gormlogger.Interface {
+	return gormlogger.New(log.New(output, "", log.LstdFlags), gormlogger.Config{
+		SlowThreshold: time.Second,
+		LogLevel: gormlogger.Warn,
+		IgnoreRecordNotFoundError: true,
+		ParameterizedQueries: true,
+		Colorful: false,
+	})
 }
 
 func (c *Config) CreateAuthDB() (*sql.DB, error) {
