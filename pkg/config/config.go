@@ -2,7 +2,11 @@ package config
 
 import (
 	"database/sql"
+	"context"
+	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net/url"
 	"os"
 	"strconv"
@@ -12,6 +16,7 @@ import (
 	"github.com/gomessguii/logger"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 
 	config_env "github.com/evolution-foundation/evolution-go/pkg/config/env"
 )
@@ -142,7 +147,7 @@ func extractDBNameAndAdminDSN(dsn string) (string, string, error) {
 }
 
 func (c *Config) CreateUsersDB() (*gorm.DB, error) {
-	logger.LogDebug("Connecting to database on: %s", c.postgresUsersDB)
+	logger.LogDebug("Connecting to configured users database")
 
 	dbDSN := c.postgresUsersDB
 
@@ -156,7 +161,7 @@ func (c *Config) CreateUsersDB() (*gorm.DB, error) {
 
 	db, err := gorm.Open(
 		postgres.Open(dbDSN),
-		&gorm.Config{},
+		&gorm.Config{Logger: databaseLogger(os.Stderr)},
 	)
 	if err != nil {
 		return nil, err
@@ -175,6 +180,41 @@ func (c *Config) CreateUsersDB() (*gorm.DB, error) {
 	sqlDB.SetConnMaxIdleTime(1 * time.Minute) // Fechar conexões ociosas após 1 minuto
 
 	return db, nil
+}
+
+// Never interpolate SQL parameters (instance tokens, phones or message payloads)
+// into logs. Missing credentials are routine auth failures, not SQL diagnostics.
+func databaseLogger(output io.Writer) gormlogger.Interface {
+	return safeDatabaseLogger{gormlogger.New(log.New(output, "", log.LstdFlags), gormlogger.Config{
+		SlowThreshold: time.Second,
+		LogLevel: gormlogger.Warn,
+		IgnoreRecordNotFoundError: true,
+		ParameterizedQueries: true,
+		Colorful: false,
+	})}
+}
+
+type safeDatabaseLogger struct { base gormlogger.Interface }
+
+func (l safeDatabaseLogger) LogMode(level gormlogger.LogLevel) gormlogger.Interface {
+	return safeDatabaseLogger{l.base.LogMode(level)}
+}
+func (l safeDatabaseLogger) Info(ctx context.Context, _ string, _ ...interface{}) {
+	l.base.Info(ctx, "database diagnostic (details suppressed)")
+}
+func (l safeDatabaseLogger) Warn(ctx context.Context, _ string, _ ...interface{}) {
+	l.base.Warn(ctx, "database warning (details suppressed)")
+}
+func (l safeDatabaseLogger) Error(ctx context.Context, _ string, _ ...interface{}) {
+	l.base.Error(ctx, "database operation failed (details suppressed)")
+}
+func (l safeDatabaseLogger) Trace(ctx context.Context, begin time.Time, _ func() (string, int64), err error) {
+	// SQL driver errors can contain parameter values too; never log err or call fc.
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		l.base.Error(ctx, "database operation failed (SQL and error details suppressed)")
+	} else if err == nil && time.Since(begin) > time.Second {
+		l.base.Warn(ctx, "slow database operation (SQL and parameters suppressed)")
+	}
 }
 
 func (c *Config) CreateAuthDB() (*sql.DB, error) {
