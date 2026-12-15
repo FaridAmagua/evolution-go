@@ -457,6 +457,13 @@ func (m *messageService) GetMessageStatus(data *MessageStatusStruct, instance *i
 		return nil, "", err
 	}
 	if result!=nil && result.InstanceID!=instance.Id {return nil,"",nil}
+	if result != nil && strings.HasSuffix(result.Source, "@lid") {
+		if peer, parseErr := types.ParseJID(result.Source); parseErr == nil {
+			copy := *result
+			copy.Source = clientstate.ReceiptSource(context.TODO(), clientstate.Get(m.clientPointer, instance.Id), peer)
+			result = &copy
+		}
+	}
 
 	return result, ts.String(), nil
 }
