@@ -140,7 +140,7 @@ func connectionReason(online bool, reason string) string {
 
 func (i *instanceRepository) ConnectionEvents(id string) ([]instance_model.ConnectionEvent,error) {
 	var events []instance_model.ConnectionEvent
-	err:=i.db.Where("instance_id = ?",id).Order("observed_at DESC").Limit(50).Find(&events).Error
+	err:=i.db.Where("instance_id = ? AND observed_at >= ?",id,time.Now().UTC().Add(-30*24*time.Hour)).Order("observed_at DESC").Limit(50).Find(&events).Error
 	return events,err
 }
 
