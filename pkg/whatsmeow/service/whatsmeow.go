@@ -1753,7 +1753,7 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 					message.Timestamp = evt.Timestamp.Format("2006-01-02 15:04:05")
 					message.Status = "Read"
 					stamp:=evt.Timestamp.UTC();message.ReadAt=&stamp
-					message.Source = evt.Chat.ToNonAD().User
+					message.Source = clientstate.ReceiptSource(context.TODO(), clientstate.Get(mycli.clientPointer, mycli.userID), evt.Chat)
 
 					if mycli.config.DatabaseSaveMessages {
 						mycli.persistMessageAsync(message)
@@ -1772,7 +1772,7 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 			message.Timestamp = evt.Timestamp.Format("2006-01-02 15:04:05")
 			message.Status = "Delivered"
 			stamp:=evt.Timestamp.UTC();message.DeliveredAt=&stamp
-			message.Source = evt.Chat.ToNonAD().User
+			message.Source = clientstate.ReceiptSource(context.TODO(), clientstate.Get(mycli.clientPointer, mycli.userID), evt.Chat)
 
 			messageKey := fmt.Sprintf("%s_%s_%s", mycli.userID, messageID, "Delivered")
 			if _, found := mycli.processedMessages.Get(messageKey); found {
