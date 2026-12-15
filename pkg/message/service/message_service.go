@@ -450,17 +450,13 @@ func (m *messageService) DownloadMedia(data *DownloadMediaStruct, instance *inst
 }
 
 func (m *messageService) GetMessageStatus(data *MessageStatusStruct, instance *instance_model.Instance) (*message_model.Message, string, error) {
-	_, err := m.ensureClientConnected(instance.Id)
-	if err != nil {
-		return nil, "", err
-	}
-
 	var ts time.Time
 
 	result, err := m.messageRepository.GetMessageByID(data.Id)
 	if err != nil {
 		return nil, "", err
 	}
+	if result!=nil && result.InstanceID!=instance.Id {return nil,"",nil}
 
 	return result, ts.String(), nil
 }

@@ -84,6 +84,7 @@ type ConnectStruct struct {
 }
 
 type StatusStruct struct {
+	ConnectionEvents []instance_model.ConnectionEvent `json:"ConnectionEvents,omitempty"`
 	Connected bool
 	LoggedIn  bool
 	myJid     *types.JID
@@ -407,10 +408,15 @@ func (i instances) Logout(instance *instance_model.Instance) (*instance_model.In
 }
 
 func (i instances) Status(instance *instance_model.Instance) (*StatusStruct, error) {
+	var history []instance_model.ConnectionEvent
+	if reader,ok:=i.instanceRepository.(interface{ConnectionEvents(string)([]instance_model.ConnectionEvent,error)});ok {
+		var err error;history,err=reader.ConnectionEvents(instance.Id);if err!=nil{return nil,err}
+	}
 	client := clientstate.Get(i.clientPointer, instance.Id)
 
 	if client == nil {
 		return &StatusStruct{
+			ConnectionEvents: history,
 			Connected: false,
 			LoggedIn:  false,
 		}, nil
@@ -427,6 +433,7 @@ func (i instances) Status(instance *instance_model.Instance) (*StatusStruct, err
 	}
 
 	return &StatusStruct{
+		ConnectionEvents: history,
 		Connected: isConnected,
 		LoggedIn:  isLoggedIn,
 		myJid:     myJid,

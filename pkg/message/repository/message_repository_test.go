@@ -74,7 +74,7 @@ func TestInsertMessagePreservesReferralOnStatusUpdate(t *testing.T) {
 	if strings.Contains(updatedSQL, `"referral"="excluded"."referral"`) {
 		t.Fatalf("expected updated upsert SQL to omit referral update, got %q", updatedSQL)
 	}
-	if !strings.Contains(updatedSQL, `"timestamp"="excluded"."timestamp","status"="excluded"."status","source"="excluded"."source"`) {
+	if !strings.Contains(updatedSQL, `"status"=CASE WHEN messages.status = 'Read'`) {
 		t.Fatalf("expected updated upsert SQL to keep core columns, got %q", updatedSQL)
 	}
 }

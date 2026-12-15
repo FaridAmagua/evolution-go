@@ -27,9 +27,14 @@ func messageUpdateColumns(message message_model.Message) []string {
 }
 
 func (m *messageRepository) InsertMessage(message message_model.Message) error {
+	updates:=clause.AssignmentColumns(messageUpdateColumns(message))
+	// Late Delivered/Received events must never downgrade a recipient Read receipt.
+	for n:=range updates {if updates[n].Column.Name=="status" {updates[n].Value=gorm.Expr("CASE WHEN messages.status = 'Read' THEN messages.status WHEN messages.status = 'Delivered' AND excluded.status = 'Received' THEN messages.status ELSE excluded.status END")}}
+	updates=append(updates,clause.Assignment{Column:clause.Column{Name:"instance_id"},Value:gorm.Expr("CASE WHEN messages.instance_id = '' OR messages.instance_id IS NULL THEN excluded.instance_id ELSE messages.instance_id END")},clause.Assignment{Column:clause.Column{Name:"delivered_at"},Value:gorm.Expr("COALESCE(messages.delivered_at, excluded.delivered_at)")},clause.Assignment{Column:clause.Column{Name:"read_at"},Value:gorm.Expr("COALESCE(messages.read_at, excluded.read_at)")})
 	return m.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "message_id"}},
-		DoUpdates: clause.AssignmentColumns(messageUpdateColumns(message)),
+		DoUpdates: updates,
+		Where: clause.Where{Exprs:[]clause.Expression{gorm.Expr("messages.instance_id = excluded.instance_id OR messages.instance_id IS NULL OR messages.instance_id = ''")}},
 	}).Create(&message).Error
 }
 
