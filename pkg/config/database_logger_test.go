@@ -22,6 +22,6 @@ func TestDatabaseLogsNeverInterpolateInstanceToken(t *testing.T) {
  var result struct{ID string}
  db.Raw("SELECT id FROM instances WHERE token = ?",secret).Scan(&result)
  if strings.Contains(output.String(),secret) {t.Fatal("SQL logger leaked parameter")}
- if !strings.Contains(output.String(),"synthetic database unavailable") {t.Fatal("safe error diagnostic missing")}
+ if !strings.Contains(output.String(),"database operation failed") {t.Fatal("safe error diagnostic missing")}
  if err:=mock.ExpectationsWereMet();err!=nil {t.Fatal(err)}
 }
